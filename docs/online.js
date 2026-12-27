@@ -1,7 +1,7 @@
-// Онлайн UA 0.1.0 | Lampa, Tizen 5+, webOS. No secrets in this file.
+// Онлайн UA 0.1.1 | Lampa, Tizen 5+, webOS. No secrets in this file.
 (function (w, d) {
     'use strict';
-    var API = ''; // Optional: https://lampa-online-ua.<account>.workers.dev
+    var API = 'https://lampa-online-ua.andreygerrard777.workers.dev';
     var PAGES = ''; // Optional fallback: https://<account>.github.io/lampa-online-ua/
     var L = w.Lampa, $ = w.jQuery || w.$, current = d.currentScript;
     if (!L || !$ || !L.Listener || !L.Select || !L.Player || w.onlineUaV01) return;
@@ -46,12 +46,12 @@
                 url:'https://archive.org/download/' + key + '/The%20Great%20Train%20Robbery%20(1903).mp4'};
         });
     }
-    function rowsFor(sources) {
+    function rowsFor(sources, apiCount) {
         var seen = Object.create(null), rows = [];
-        sources.forEach(function (s) {
+        sources.forEach(function (s, index) {
             if (!s || typeof s.url !== 'string' || !/^https:\/\/[^\/\s@]+\/[^\s<>"\\]*$/i.test(s.url) || seen[s.url]) return;
             seen[s.url] = true;
-            rows.push({url:s.url, provider:clean(s.provider) || 'Джерело',
+            rows.push({url:s.url, fromAPI:index < apiCount, provider:clean(s.provider) || 'Джерело',
                 voice:clean(s.audio) || 'Основна', quality:clean(s.quality) || 'Авто'});
         });
         return rows;
@@ -70,7 +70,8 @@
                     if (/^[1-9]\d{1,3}p?$/.test(r.quality)) quality[parseInt(r.quality,10) + 'p'] = r.url;
                 });
                 var options = choices.map(function (r) {
-                    return option(r.quality, voice, function () {play(name,r.url);});
+                    var source = r.fromAPI ? 'API' : (API ? 'Резерв' : 'Прямий доступ');
+                    return option(r.quality, voice + ' · ' + source, function () {play(name,r.url);});
                 });
                 if (Object.keys(quality).length > 1) {
                     options.push(option('Вибір у плеєрі', 'За налаштуваннями Lampa', function () {
@@ -91,7 +92,7 @@
         }
         function lookup(path, title, fallback, back) {
             function finish(res, error) {
-                var rows = rowsFor(res.concat(fallback));
+                var rows = rowsFor(res.concat(fallback),res.length);
                 if (rows.length) {
                     if (error) notify('API недоступний. Використовую пряме джерело.');
                     selectStream(title,rows,back);
@@ -157,7 +158,7 @@
                 if (!/^https?:\/\//i.test(base)) return message('Не визначено адресу','Вкажіть PAGES у файлі online.js.',home);
                 play('Онлайн UA · Тест',base + '/check.mp4');
             })];
-            menu('Онлайн UA · ' + (API ? 'API підключено в налаштуваннях' : 'прямий доступ'),items,restore);
+            menu('Онлайн UA 0.1.1 · ' + (API ? 'Пошук через API' : 'Прямий доступ'),items,restore);
         }
         home();
     }

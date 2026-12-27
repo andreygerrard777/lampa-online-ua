@@ -54,7 +54,8 @@ function app(movie, withWorker=false) {
         send(){} abort(){box.aborted=true;}
     }
     const js=readFileSync(new URL('../docs/online.js',import.meta.url),'utf8');
-    runInNewContext(withWorker?js.replace("var API = ''","var API = 'https://api.example'"):js,
+    const configured=js.replace(/var API = '[^']*';/,withWorker ? "var API = 'https://api.example';" : "var API = '';");
+    runInNewContext(configured,
         {window:{Lampa,$:()=>root},document:{currentScript:{src:'https://test.example/p/online.js?v=1'}},XMLHttpRequest:XHR});
     for(let i=0;i<2;i++)box.event({type:'complite',object:{activity:{render:()=>root}},data:{movie}});
     assert.equal(box.inserted,1);
@@ -89,5 +90,20 @@ test('episode URL, cancellation, source and voice selection',()=>{
 });
 test('server timeout falls back to direct archive',()=>{
     const a=app({id:5698,title:'Movie'},true);
-    a.press(0);a.xhr.ontimeout();a.press(0);assert.match(a.video.url,/archive\.org/);
+    a.press(0);a.xhr.ontimeout();assert.match(a.menu.items[0].subtitle,/Резерв/);
+    a.press(0);assert.match(a.video.url,/archive\.org/);
+});
+test('a partial API result and the local fallback are distinguished per quality',()=>{
+    const a=app({id:123,title:'Movie'},true);
+    a.press(1);
+    assert.equal(a.url,'https://api.example/v1/movies/5698');
+    a.xhr.status=200;
+    a.xhr.responseText=JSON.stringify({partial:true,sources:[{
+        provider:'Internet Archive',audio:'Архівна копія',quality:'1080p',
+        url:'https://archive.org/download/the-great-train-robbery-1903-tmdb5698/The%20Great%20Train%20Robbery%20(1903).mp4'
+    }]});
+    a.xhr.onload();
+    assert.equal(a.menu.items.length,3);
+    assert.match(a.menu.items[0].subtitle,/· API$/);
+    assert.match(a.menu.items[1].subtitle,/· Резерв$/);
 });
