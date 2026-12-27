@@ -1,4 +1,4 @@
-// Онлайн UA 0.1.1 | Lampa, Tizen 5+, webOS. No secrets in this file.
+// Онлайн UA 0.2.0 | Lampa, Tizen 5+, webOS. No secrets in this file.
 (function (w, d) {
     'use strict';
     var API = 'https://lampa-online-ua.andreygerrard777.workers.dev';
@@ -23,22 +23,6 @@
             onSelect:function (row) { if (row && row.run) row.run(); }});
     }
     function option(title, subtitle, run) { return {title:title, subtitle:subtitle, run:run}; }
-    function pick(title, rows, next, back) {
-        if (rows.length === 1) return next(rows[0], back);
-        function show() {
-            menu(title, rows.map(function (v) {
-                return option(v, '', function () { next(v, show); });
-            }), back);
-        }
-        show();
-    }
-    function play(name, url, quality) {
-        restore();
-        var item = {title:name, url:url};
-        if (quality && Object.keys(quality).length > 1) item.quality = quality;
-        L.Player.play(item);
-        if (L.Player.playlist) L.Player.playlist([item]);
-    }
     function direct(id) {
         if (id !== '5698') return [];
         return ['the-great-train-robbery-1903-tmdb5698','TheGreatTrainRobbery1903_201307'].map(function (key,i) {
@@ -46,42 +30,169 @@
                 url:'https://archive.org/download/' + key + '/The%20Great%20Train%20Robbery%20(1903).mp4'};
         });
     }
+function prefs(key) {
+        try { return L.Storage.get('onlineua_pref_' + key, {}) || {}; }
+        catch (_) { return {}; }
+    }
+    function remember(key, row, quality) {
+        try { L.Storage.set('onlineua_pref_' + key, {provider:row.provider, voice:row.voice, quality:quality}); }
+        catch (_) {}
+    }
+    function pick(title, rows, preferred, next, back) {
+        if (rows.length === 1) return next(rows[0], back);
+        function show() {
+            menu(title, rows.map(function (v) {
+                var it = option(v, v === preferred ? 'Останній вибір' : '', function () { next(v, show); });
+                it.selected = v === preferred;
+                return it;
+            }), back);
+        }
+        show();
+    }
+    function safeLink(url) {
+        return typeof url === 'string' && /^https:\/\/[^\/\s@\\<>"']+\/[^\s<>"\\]*$/i.test(url);
+    }
     function rowsFor(sources, apiCount) {
         var seen = Object.create(null), rows = [];
         sources.forEach(function (s, index) {
-            if (!s || typeof s.url !== 'string' || !/^https:\/\/[^\/\s@]+\/[^\s<>"\\]*$/i.test(s.url) || seen[s.url]) return;
+            if (!s || !safeLink(s.url) || seen[s.url]) return;
             seen[s.url] = true;
+            var subs = [];
+            if (Array.isArray(s.subtitles)) s.subtitles.slice(0,12).forEach(function (t) {
+                if (t && safeLink(t.url)) subs.push({label:clean(t.label) || 'Субтитри',url:t.url,lang:clean(t.lang)});
+            });
             rows.push({url:s.url, fromAPI:index < apiCount, provider:clean(s.provider) || 'Джерело',
-                voice:clean(s.audio) || 'Основна', quality:clean(s.quality) || 'Авто'});
+                voice:clean(s.audio) || 'Основна', quality:clean(s.quality) || 'Авто', subtitles:subs});
         });
         return rows;
     }
     function distinct(rows, key) {
         return rows.map(function (r) {return r[key];}).filter(function (v,i,a) {return a.indexOf(v) === i;});
     }
-
-    function selectStream(name, rows, back) {
-        pick('Джерело', distinct(rows,'provider'), function (provider, prev) {
-            var from = rows.filter(function (r) {return r.provider === provider;});
-            pick('Озвучення', distinct(from,'voice'), function (voice, prevVoice) {
-                var choices = from.filter(function (r) {return r.voice === voice;});
-                var quality = {};
+    function request(path, done) {
+        var xhr = new XMLHttpRequest(), ended = false;
+        function end(data,error) {
+            if (ended) return;
+            ended = true;
+            done(data,error);
+        }
+        try {
+            xhr.open('GET',API + path,true);
+            xhr.timeout = 8500;
+            xhr.onload = function () {
+                if (xhr.status !== 200) return end([], 'HTTP ' + xhr.status);
+                var data;
+                try {data = JSON.parse(xhr.responseText);} catch (_) {}
+                if (!data || !Array.isArray(data.sources)) return end([],'Невідомий формат відповіді');
+                end(data.sources);
+            };
+            xhr.onerror = function () {end([],'Перевірте адресу API та з’єднання');};
+            xhr.ontimeout = function () {end([],'Сервер не відповів за 8,5 с');};
+            xhr.send(null);
+        } catch (_) {end([],'Перевірте адресу API');}
+        return function () {if (!ended) {ended=true; xhr.abort();}};
+    }
+    function entry(title,row,quality) {
+        var item={title:title,url:row.url};
+        if (row.subtitles && row.subtitles.length) item.subtitles=row.subtitles;
+        if (quality && Object.keys(quality).length>1) item.quality=quality;
+        return item;
+    }
+    var queue=null;
+    function loadNext() {
+        var q=queue;
+        if (!q || !q.next || q.pending || !API || !L.Player.playlist) return;
+        var ep=q.next;
+        q.pending=true;
+        q.cancel=request(ep.path,function (raw) {
+            if (queue!==q) return;
+            var compatible=rowsFor(raw,raw.length).filter(function (r) {
+                return r.provider===q.row.provider && r.voice===q.row.voice;
+            });
+            var row=compatible.filter(function (r) {return r.quality===q.row.quality;})[0] || compatible[0];
+            if (!row || q.items.some(function (p) {return p.url===row.url;})) {
+                q.next=null;
+                q.pending=false;
+                return;
+            }
+            q.items.push(entry(ep.title,row));
+            q.next=ep.after();
+            q.pending=false;
+            L.Player.playlist(q.items);
+        });
+    }
+    function stopQueue() {
+        var old=queue;
+        queue=null;
+        if (old && old.cancel) old.cancel();
+    }
+    if (L.Player.listener && L.Player.listener.follow) {
+        L.Player.listener.follow('start',function (ev) {
+            if (!queue || !ev || !ev.url) return;
+            var i=queue.items.findIndex(function (item) {return item===ev || item.url===ev.url;});
+            if (i<0) return stopQueue();
+            if (i===queue.items.length-1) loadNext();
+        });
+        L.Player.listener.follow('destroy',function () {
+            // Lampa also destroys the video while changing episodes.
+            var current=queue;
+            if (current && current.pending && current.cancel) current.cancel();
+            if (current) current.pending=false;
+        });
+    }
+    function play(item,next,demo) {
+        stopQueue();
+        restore();
+        var items=[item];
+        if (demo) items.push({title:'02 · Кольорова таблиця',url:base+'/check.mp4'});
+        var q=queue=next ? {items:items,row:next.row,next:next.episode} : null;
+        L.Player.play(item);
+        if (L.Player.playlist) L.Player.playlist(items);
+        if (q && q===queue && items.length===1) loadNext();
+    }
+    function selectStream(name, rows, back, context) {
+        var previous=prefs(context.key);
+        pick('Джерело',distinct(rows,'provider'),previous.provider,function (provider,prev) {
+            var from=rows.filter(function (r) {return r.provider===provider;});
+            pick('Озвучення',distinct(from,'voice'),previous.voice,function (voice,prevVoice) {
+                var choices=from.filter(function (r) {return r.voice===voice;});
+                var quality={};
                 choices.forEach(function (r) {
-                    if (/^[1-9]\d{1,3}p?$/.test(r.quality)) quality[parseInt(r.quality,10) + 'p'] = r.url;
+                    if (/^[1-9]\d{1,3}p?$/.test(r.quality)) quality[parseInt(r.quality,10)+'p']=r.url;
                 });
-                var options = choices.map(function (r) {
-                    var source = r.fromAPI ? 'API' : (API ? 'Резерв' : 'Прямий доступ');
-                    return option(r.quality, voice + ' · ' + source, function () {play(name,r.url);});
-                });
-                if (Object.keys(quality).length > 1) {
-                    options.push(option('Вибір у плеєрі', 'За налаштуваннями Lampa', function () {
-                        play(name,choices[0].url,quality);
-                    }));
+                function launch(row, multi) {
+                    remember(context.key,row,multi ? 'player' : row.quality);
+                    play(entry(name,row,multi ? quality : null),context.next ? {row:row,episode:context.next} : null,context.demo);
                 }
-                menu('Якість · ' + provider,options,prevVoice);
+                var options=choices.map(function (r) {
+                    var source=context.demo ? 'HLS' : (r.fromAPI ? 'API' : (API ? 'Резерв' : 'Прямий доступ'));
+                    var it=option(r.quality,voice+' · '+source,function () {launch(r,false);});
+                    it.selected=previous.voice===voice && previous.quality===r.quality;
+                    return it;
+                });
+                if (Object.keys(quality).length>1) {
+                    var manual=option('Вибір у плеєрі','За налаштуваннями Lampa',function () {
+                        launch(choices.filter(function (r) {return /^\d+p$/.test(r.quality);})[0] || choices[0],true);
+                    });
+                    manual.selected=previous.voice===voice && previous.quality==='player';
+                    options.push(manual);
+                }
+                menu('Якість · '+provider,options,prevVoice);
             },prev);
         },back);
     }
+    function demoHls(back) {
+        var rows=[];
+        ['a','b'].forEach(function (key,i) {
+            var url=base+'/hls/'+key;
+            ['','1080','720','480'].forEach(function (height) {
+                rows.push({provider:'Тест HLS',voice:'Українська · '+(i+1),quality:height ? height+'p' : 'Авто',
+                    url:url+height+'.m3u8',subtitles:[{label:'Українська',lang:'uk',url:url+'.vtt'}]});
+            });
+        });
+        selectStream('01 · Тест HLS',rows,back,{key:'hls',demo:true});
+    }
+
     function open(movie, root) {
         var name = clean(movie.title || movie.name) || 'Онлайн UA';
         var id = String(movie.id || '');
@@ -90,41 +201,25 @@
         function message(title, detail, back) {
             menu(title,[option('Повернутися',detail,back)],back);
         }
-        function lookup(path, title, fallback, back) {
+        function lookup(path, title, fallback, back, context) {
             function finish(res, error) {
                 var rows = rowsFor(res.concat(fallback),res.length);
                 if (rows.length) {
                     if (error) notify('API недоступний. Використовую пряме джерело.');
-                    selectStream(title,rows,back);
+                    selectStream(title,rows,back,context || {key:'movie'});
                 } else if (error) message('Помилка API',error,back);
                 else message('Джерел не знайдено', API ? 'Для цієї картки немає відео в підключених джерелах.' :
                     'Поки доступний лише архівний приклад. Для інших карток підключіть API.',back);
             }
             if (!API) return finish([]);
-            var xhr = new XMLHttpRequest(), ended = false;
-            function end(data, error) {
-                if (ended) return;
-                ended = true;
+            var abort;
+            function cancel() { if(abort) abort(); back(); }
+            menu('Шукаю джерела…',[option('Скасувати',title,cancel)],cancel);
+            abort=request(path,function (data,error) {
                 if (L.Select.close) L.Select.close();
                 if (!root.closest('body').length) return restore();
                 finish(data,error);
-            }
-            function cancel() { ended = true; xhr.abort(); back(); }
-            menu('Шукаю джерела…',[option('Скасувати',title,cancel)],cancel);
-            try {
-                xhr.open('GET',API + path,true);
-                xhr.timeout = 8500;
-                xhr.onload = function () {
-                    if (xhr.status !== 200) return end([], 'HTTP ' + xhr.status);
-                    var data;
-                    try {data = JSON.parse(xhr.responseText);} catch (_) {}
-                    if (!data || !Array.isArray(data.sources)) return end([],'Невідомий формат відповіді');
-                    end(data.sources);
-                };
-                xhr.onerror = function () {end([],'Перевірте адресу API та з’єднання');};
-                xhr.ontimeout = function () {end([],'Сервер не відповів за 8,5 с');};
-                xhr.send(null);
-            } catch (_) {end([],'Перевірте адресу API');}
+            });
         }
         function film(key,title) {lookup('/v1/movies/' + key,title,direct(key),home);}
         function seasons() {
@@ -136,13 +231,18 @@
                 var n = s.season_number;
                 function episodes() {
                     var eps = [];
-                    function entry(e) {
-                        return option('Серія ' + e, 'Сезон ' + n,function () {
-                            lookup('/v1/tv/' + id + '/seasons/' + n + '/episodes/' + e,
-                                name + ' · S' + n + 'E' + e,[],episodes);
+                    function descriptor(e) {
+                        if (e>Number(s.episode_count)) return null;
+                        return {path:'/v1/tv/'+id+'/seasons/'+n+'/episodes/'+e,
+                            title:name+' · S'+n+'E'+e,after:function () {return descriptor(e+1);}};
+                    }
+                    function choice(e) {
+                        var ep=descriptor(e);
+                        return option('Серія '+e,'Сезон '+n,function () {
+                            lookup(ep.path,ep.title,[],episodes,{key:'tv_'+id,next:ep.after()});
                         });
                     }
-                    for (var e=1;e<=Math.min(5000,Number(s.episode_count));e++) eps.push(entry(e));
+                    for (var e=1;e<=Math.min(5000,Number(s.episode_count));e++) eps.push(choice(e));
                     menu('Сезон ' + n,eps,seasons);
                 }
                 return option('Сезон ' + n, 'Епізодів · ' + Number(s.episode_count),episodes);
@@ -156,9 +256,12 @@
             }), option('Архівний фільм',archiveName,function () {film('5698',archiveName);}),
             option('Тест плеєра','10 секунд · H.264 · без звуку',function () {
                 if (!/^https?:\/\//i.test(base)) return message('Не визначено адресу','Вкажіть PAGES у файлі online.js.',home);
-                play('Онлайн UA · Тест',base + '/check.mp4');
+                play({title:'Онлайн UA · Тест',url:base+'/check.mp4'});
+            }),option('Тест HLS','2 озвучення · 480p / 720p / 1080p · субтитри',function () {
+                if (!/^https?:\/\//i.test(base)) return message('Не визначено адресу','Вкажіть PAGES у файлі online.js.',home);
+                demoHls(home);
             })];
-            menu('Онлайн UA 0.1.1 · ' + (API ? 'Пошук через API' : 'Прямий доступ'),items,restore);
+            menu('Онлайн UA 0.2.0 · ' + (API ? 'Пошук через API' : 'Прямий доступ'),items,restore);
         }
         home();
     }

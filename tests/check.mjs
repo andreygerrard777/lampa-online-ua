@@ -44,10 +44,12 @@ function app(movie, withWorker=false) {
     const root={length:1,eq(){return this;},closest(){return this;},
         find(k){return k==='.view--online-ua-v01'?{length:box.inserted}:this;},
         on(k,f){box.start=f;},append(){box.inserted++;}};
+    const memory={};
     const Lampa={
+        Storage:{get:k=>memory[k],set:(k,v)=>memory[k]=v},
         Listener:{follow:(event,fn)=>box.event=fn},
         Controller:{toggle(){}}, Select:{show:m=>box.menu=m,close:()=>box.menu=null},
-        Player:{play:x=>box.video=x,playlist:x=>box.list=x}
+        Player:{listener:{follow:(k,f)=>box[k+"Event"]=f},play:x=>box.video=x,playlist:x=>box.list=x}
     };
     class XHR {
         open(method,url){box.url=url;box.xhr=this;}
@@ -74,7 +76,7 @@ test('offline menu and manual quality',()=>{
 test('ordinary film does not play demo by mistake',()=>{
     const a=app({id:24,title:'Unrelated'});
     a.press(0);assert.equal(a.video,null);assert.match(a.menu.title,/не знайдено/);
-    a.menu.onBack();assert.equal(a.menu.items.length,3);
+    a.menu.onBack();assert.equal(a.menu.items.length,4);
 });
 test('episode URL, cancellation, source and voice selection',()=>{
     const a=app({id:14,name:'Test',seasons:[{season_number:2,episode_count:9}]},true);
@@ -106,4 +108,65 @@ test('a partial API result and the local fallback are distinguished per quality'
     assert.equal(a.menu.items.length,3);
     assert.match(a.menu.items[0].subtitle,/· API$/);
     assert.match(a.menu.items[1].subtitle,/· Резерв$/);
+});
+import {collect,target} from '../server/providers/registry.mjs';
+import {playable,qualityOf} from '../server/core/media.mjs';
+
+test('provider jobs run independently and preserve successes', async()=>{
+    const mock=jobs=>({enabled:()=>true,jobs:()=>jobs});
+    const result=await collect(target('/v1/movies/1'),{},[
+        mock([()=>{throw Error('provider');}]),mock([()=>[{url:'https://media.example/video.m3u8'}]])
+    ]);
+    assert.equal(result.partial,true);assert.equal(result.sources.length,1);
+    assert.equal(target('/v1/tv/12/seasons/2/episodes/8').key,'tv:12:2:8');
+    assert.equal(qualityOf('unknown'),'Авто');assert.equal(qualityOf('1920x1080'),'1080p');
+});
+test('subtitle normalization, no unsafe URLs',()=>{
+    const r=playable({url:'/main.m3u8',subtitles:[{url:'javascript:bad'},{url:'/ua.vtt',language:'uk'}]},{},{},'https://media.example');
+    assert.deepEqual(r.subtitles,[{label:'uk',lang:'uk',url:'https://media.example/ua.vtt'}]);
+});
+test('HLS demo, two voices, subtitles, preference and test queue',()=>{
+    const a=app({id:14,title:'Film'},true);
+    a.press(3);assert.equal(a.menu.items.length,2);
+    a.press(1);assert.equal(a.menu.items.length,5);a.press(2);
+    assert.equal(a.video.url,'https://test.example/p/hls/b720.m3u8');
+    assert.match(a.video.subtitles[0].url,/b\.vtt$/);
+    assert.equal(a.list.length,2);assert.match(a.list[1].url,/check\.mp4$/);
+    a.start();a.press(3);assert.equal(a.menu.items[1].selected,true);a.press(1);
+    assert.equal(a.menu.items[2].selected,true);
+    a.press(4);assert.deepEqual(Object.keys(a.video.quality),['1080p','720p','480p']);
+    a.start();a.press(3);a.press(0);a.press(0);assert.match(a.video.url,/a\.m3u8$/);
+    assert.equal(a.xhr,undefined);
+});
+function reply(a,sources) {
+    a.xhr.status=200;a.xhr.responseText=JSON.stringify({sources});a.xhr.onload();
+}
+test('prefetch one matching episode, stop at another voice',()=>{
+    const a=app({id:17,name:'TV',seasons:[{season_number:1,episode_count:4}]},true);
+    const row={provider:'A',audio:'UA',quality:'720p',url:'https://stream.example/1.m3u8',subtitles:[{url:'https://stream.example/c.vtt'}]};
+    a.press(0);a.press(0);a.press(0);reply(a,[row]);a.press(0);
+    assert.match(a.url,/episodes\/2$/);assert.equal(a.video.subtitles.length,1);
+    reply(a,[{...row,url:'https://stream.example/2.m3u8'}]);assert.equal(a.list.length,2);
+    a.startEvent(a.list[1]);assert.match(a.url,/episodes\/3$/);
+    reply(a,[{...row,url:'https://stream.example/3.m3u8',audio:'EN'}]);
+    assert.equal(a.list.length,2);
+});
+test('HLS static assets and master playlists contain only local files',()=>{
+    for (const name of ['a','b']) {
+        const root=new URL('../docs/hls/',import.meta.url);
+        const read=f=>readFileSync(new URL(f,root),'utf8');
+        const master=read(name+'.m3u8');
+        assert.ok(read(name+'.vtt').startsWith('WEBVTT'));
+        for(const height of [480,720,1080]) {
+            const child=name+height+'.m3u8';
+            assert.ok(master.includes(child));
+            const parts=read(child).split('\n').filter(s=>s.endsWith('.ts'));
+            assert.equal(parts.length,3);
+            for (const part of parts) {
+                assert.ok(/^[ab]\d+-\d\.ts$/.test(part));
+                const buf=readFileSync(new URL(part,root));
+                assert.equal(buf[0],0x47);assert.equal(buf.length%188,0);
+            }
+        }
+    }
 });
