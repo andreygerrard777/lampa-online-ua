@@ -277,5 +277,7 @@ test('preview script uses its own API and does not replace the stable button',as
     assert.ok(js.includes('KlonTV тест'));
     assert.doesNotMatch(js,/onlineUaV01|view--online-ua-v01|onlineua_pref_|lampa-online-ua\.andreygerrard777\.workers\.dev/);
     const health=await instance.fetch(new Request(origin+'/health'));
-    assert.equal((await health.json()).klon,true);
+    const status=await health.json();
+    assert.equal(status.klon,true);
+    assert.equal(status.preview,'klontv');
 });
