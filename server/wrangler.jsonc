@@ -3,5 +3,6 @@
   "main": "klon-entry.mjs",
   "build": {"command": "node build-klon.mjs", "watch_dir": ["providers", "core", "worker.mjs", "preview.mjs", "build-klon.mjs", "../docs/online.js"]},
   "compatibility_date": "2026-01-01",
+  "previews": {},
   "workers_dev": true
 }
