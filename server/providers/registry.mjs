@@ -30,12 +30,16 @@ export async function collect(media,env,registry=providers) {
       const prev=sources.get(item.url);
       if(!prev) sources.set(item.url,item);
       else {
+        if(item.provider && prev.provider!==item.provider) {
+          prev.alsoFrom??=[];
+          if(!prev.alsoFrom.includes(item.provider)) prev.alsoFrom.push(item.provider);
+        }
         if(prev.quality==='Авто' && item.quality) prev.quality=item.quality;
         if(prev.audio==='Основна' && item.audio) prev.audio=item.audio;
         if(!prev.subtitles && item.subtitles) prev.subtitles=item.subtitles;
       }
     }
   }
-  if(failed && !sources.size) return {error:diagnostic||'upstream',sources:[]};
+  if(failed && failed===jobs.length) return {error:diagnostic||'upstream',sources:[]};
   return {sources:[...sources.values()],partial:failed>0};
 }

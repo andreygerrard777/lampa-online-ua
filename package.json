@@ -1,0 +1,17 @@
+{
+  "name": "lampa-online-ua-node",
+  "version": "0.4.0",
+  "private": true,
+  "packageManager": "pnpm@11.25.0",
+  "engines": {
+    "node": ">=22.14.0"
+  },
+  "scripts": {
+    "build": "node server/node-build.mjs",
+    "start": "node server/dist/lampa.mjs",
+    "test": "node --test tests/check.mjs tests/node.mjs"
+  },
+  "dependencies": {
+    "esbuild": "0.28.2"
+  }
+}

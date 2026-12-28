@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: lampa-online-ua-test
+    runtime: node
+    plan: free
+    branch: test/node-ua
+    autoDeployTrigger: "off"
+    buildCommand: pnpm install --frozen-lockfile --ignore-scripts && pnpm test && pnpm build
+    startCommand: node server/dist/lampa.mjs
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "24.24.0"

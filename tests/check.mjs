@@ -42,7 +42,7 @@ test('OMSS public episode mapping, validation and deduplication', async t=>{
 function app(movie, withWorker=false) {
     const box={inserted:0,video:null};
     const root={length:1,eq(){return this;},closest(){return this;},
-        find(k){return k==='.view--klon-test'?{length:box.inserted}:this;},
+        find(k){return k==='.view--node-ua-test'?{length:box.inserted}:this;},
         on(k,f){box.start=f;},append(){box.inserted++;}};
     const memory={};
     const Lampa={
@@ -274,7 +274,7 @@ test('preview script uses its own API and does not replace the stable button',as
     assert.equal(response.headers.get('access-control-allow-origin'),'*');
     assert.ok(js.includes('var API = "'+origin+'";'));
     assert.ok(js.includes('var PAGES = "https://andreygerrard777.github.io/lampa-online-ua";'));
-    assert.ok(js.includes('KlonTV тест'));
+    assert.ok(js.includes('Онлайн UA тест'));
     assert.doesNotMatch(js,/onlineUaV01|view--online-ua-v01|onlineua_pref_|lampa-online-ua\.andreygerrard777\.workers\.dev/);
     const health=await instance.fetch(new Request(origin+'/health'));
     const status=await health.json();

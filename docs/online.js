@@ -1,10 +1,10 @@
-// Онлайн UA 0.3.0 | Lampa, Tizen 5+, webOS. No secrets in this file.
+// Онлайн UA 0.4.0 | Lampa, Tizen 5+, webOS. No secrets in this file.
 (function (w, d) {
     'use strict';
     var API = ''; // Supplied by the preview Worker at /online.js
     var PAGES = ''; // Optional fallback: https://<account>.github.io/lampa-online-ua/
     var L = w.Lampa, $ = w.jQuery || w.$, current = d.currentScript;
-    if (!L || !$ || !L.Listener || !L.Select || !L.Player || w.onlineUaKlonTest) return;
+    if (!L || !$ || !L.Listener || !L.Select || !L.Player || w.onlineUaNodeTest) return;
     var archiveName = 'Велике пограбування поїзда (1903)';
     var base = PAGES || (current && current.src) || '';
     if (!PAGES && !/\/online\.js([?#]|$)/.test(base)) {
@@ -31,11 +31,11 @@
         });
     }
     function prefs(key) {
-        try { return L.Storage.get('klontest_pref_' + key, {}) || {}; }
+        try { return L.Storage.get('nodeua_pref_' + key, {}) || {}; }
         catch (_) { return {}; }
     }
     function remember(key, row, quality) {
-        try { L.Storage.set('klontest_pref_' + key, {provider:row.provider, voice:row.voice, quality:quality}); }
+        try { L.Storage.set('nodeua_pref_' + key, {provider:row.provider, voice:row.voice, quality:quality}); }
         catch (_) {}
     }
     function pick(title, rows, preferred, next, back) {
@@ -62,7 +62,7 @@
                 if (t && safeLink(t.url)) subs.push({label:clean(t.label) || 'Субтитри',url:t.url,lang:clean(t.lang)});
             });
             rows.push({url:s.url, fromAPI:index < apiCount, provider:clean(s.provider) || 'Джерело',
-                voice:clean(s.audio) || 'Основна', quality:clean(s.quality) || 'Авто', subtitles:subs});
+                alsoFrom:Array.isArray(s.alsoFrom)?s.alsoFrom.map(clean).filter(Boolean):[],voice:clean(s.audio) || 'Основна', quality:clean(s.quality) || 'Авто', subtitles:subs});
         });
         return rows;
     }
@@ -78,21 +78,22 @@
         }
         try {
             xhr.open(card ? 'POST' : 'GET',API + path,true);
-            xhr.timeout = 8500;
+            xhr.timeout = 12000;
             xhr.onload = function () {
                 var data;
                 try {data = JSON.parse(xhr.responseText);} catch (_) {}
+                if (xhr.status === 503) return end([], 'Сервер зайнятий. Повторіть пошук трохи пізніше.');
                 if (xhr.status === 502) {
-                    if (data && data.error === 'klon_player_denied') return end([], 'KlonTV · плеєр відмовив у доступі (403)');
+                    if (data && data.error === 'klon_player_denied') return end([], 'Ashdi · плеєр відмовив у доступі (403)');
                     if (data && data.error === 'klon_card_denied') return end([], 'KlonTV · картка недоступна (403)');
                     return end([], 'Джерело тимчасово недоступне');
                 }
                 if (xhr.status !== 200) return end([], 'HTTP ' + xhr.status);
                 if (!data || !Array.isArray(data.sources)) return end([],'Невідомий формат відповіді');
-                end(data.sources);
+                end(data.sources, data.partial && !data.sources.length ? 'Частина джерел недоступна. Інші не знайшли відео.' : undefined);
             };
             xhr.onerror = function () {end([],'Перевірте адресу API та з’єднання');};
-            xhr.ontimeout = function () {end([],'Сервер не відповів за 8,5 с');};
+            xhr.ontimeout = function () {end([],'Сервер не відповів за 12 с');};
             xhr.send(card ? JSON.stringify(card) : null);
         } catch (_) {end([],'Перевірте адресу API');}
         return function () {if (!ended) {ended=true; xhr.abort();}};
@@ -171,7 +172,8 @@
                 }
                 var options=choices.map(function (r) {
                     var source=context.demo ? 'HLS' : (r.fromAPI ? 'API' : (API ? 'Резерв' : 'Прямий доступ'));
-                    var it=option(r.quality,voice+' · '+source,function () {launch(r,false);});
+                    var extra=r.alsoFrom && r.alsoFrom.length ? ' · також '+r.alsoFrom.join(', ') : '';
+                    var it=option(r.quality,voice+extra+' · '+source,function () {launch(r,false);});
                     it.selected=previous.voice===voice && previous.quality===r.quality;
                     return it;
                 });
@@ -277,22 +279,22 @@
                 if (!/^https?:\/\//i.test(base)) return message('Не визначено адресу','Вкажіть PAGES у файлі online.js.',home);
                 demoHls(home);
             })];
-            menu('KlonTV тест 0.3.0 · ' + (API ? 'Пошук через API' : 'Прямий доступ'),items,restore);
+            menu('Онлайн UA · тест 0.4.0 · ' + (API ? 'Пошук через API' : 'Прямий доступ'),items,restore);
         }
         home();
     }
     L.Listener.follow('full',function (e) {
         if (!e || e.type !== 'complite' || !e.object || !e.object.activity || !e.data || !e.data.movie) return;
         var root = $(e.object.activity.render());
-        if (root.find('.view--klon-test').length) return;
+        if (root.find('.view--node-ua-test').length) return;
         var box = root.find('.full-start-new__buttons, .full-start__buttons').eq(0);
         if (!box.length) box = root.find('.view--torrent, .view--trailer').eq(0).parent();
         if (!box.length) return;
-        var button = $('<div class="full-start__button selector view--klon-test">' +
+        var button = $('<div class="full-start__button selector view--node-ua-test">' +
             '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 3L21 12 6 21Z"/></svg>' +
-            '<span>KlonTV тест</span></div>');
+            '<span>Онлайн UA тест</span></div>');
         button.on('hover:enter',function () {open(e.data.movie,root);});
         box.append(button);
     });
-    w.onlineUaKlonTest = true;
+    w.onlineUaNodeTest = true;
 })(window,document);
