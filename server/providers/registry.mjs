@@ -1,7 +1,8 @@
 import {archive} from './archive.mjs';
 import {omss} from './omss.mjs';
 import {library} from './library.mjs';
-const providers=[archive,library,omss];
+import {klon} from './klon.mjs';
+const providers=[archive,library,omss,klon];
 export function available(env) {
   return Object.fromEntries(providers.map(p=>[p.id,p.enabled(env)]));
 }
@@ -19,8 +20,10 @@ export async function collect(media,env,registry=providers) {
   }
   const results=await Promise.allSettled(jobs.map(job=>Promise.resolve().then(job)));
   const sources=new Map();
-  let failed=0;
+  let failed=0,diagnostic;
+  const known=['klon_card_denied','klon_player_denied'];
   for(const result of results){
+    if(known.includes(result.reason?.code)) diagnostic=result.reason.code;
     if(result.status==='rejected'||!Array.isArray(result.value)){failed++;continue;}
     for(const item of result.value){
       if(!item?.url) continue;
@@ -33,6 +36,6 @@ export async function collect(media,env,registry=providers) {
       }
     }
   }
-  if(failed && failed===jobs.length) return {error:'upstream',sources:[]};
+  if(failed && !sources.size) return {error:diagnostic||'upstream',sources:[]};
   return {sources:[...sources.values()],partial:failed>0};
 }
