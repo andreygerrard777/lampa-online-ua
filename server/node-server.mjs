@@ -21,7 +21,10 @@ export function createNodeApp({client,catalogs},origin) {
   const inflight=new Map();
   async function handle(method,path,body) {
     if(path==='/' && method==='GET') return new Response('Онлайн UA 0.4.0 · тест\n'+url.origin+'/online.js\n'+url.origin+'/health\n',{headers:{'Content-Type':'text/plain; charset=utf-8'}});
-    if(path==='/online.js' && method==='GET') return new Response(script,{headers:{'Content-Type':'application/javascript; charset=utf-8'}});
+    // Script loaders may append a cache key. Keep API paths strict.
+    if(method==='GET' && (path==='/online.js'||path.startsWith('/online.js?'))) {
+      return new Response(script,{headers:{'Content-Type':'application/javascript; charset=utf-8'}});
+    }
     if(path==='/health' && method==='GET') return Response.json({version:'0.4.0',runtime:'node',cards:counts,archive:true});
     if(!/^\/v1\/(?:movies\/\d+|tv\/\d+\/seasons\/\d+\/episodes\/\d+)$/.test(path)) return Response.json({error:'route'},{status:404});
     const request=new Request(url.origin+path,{method,body:method==='POST'?body:undefined});

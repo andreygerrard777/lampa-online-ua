@@ -76,6 +76,15 @@ test('Node serves isolated plugin, handles CORS and ignores host injection',asyn
   assert.equal(r.headers.get('access-control-allow-origin'),'*');
   const script=await r.text();
   assert.ok(script.includes('var API = "https://node.example";'));
+  for(const query of ['?time=1798663073619','?_=123','?v=1&cache=off']) {
+    const js=await get('/online.js'+query);
+    assert.equal(js.status,200);
+    assert.match(js.headers.get('content-type'),/^application\/javascript/);
+    assert.equal(await js.text(),script);
+  }
+  assert.equal((await get('/online.js?x=1',{method:'HEAD'})).status,200);
+  assert.equal((await get('/online.js?x=1',{method:'POST'})).status,404);
+  assert.equal((await get('/online.js.other?x=1')).status,404);
   assert.doesNotMatch(script,/evil\.example|workers\.dev/);
   assert.equal((await get('/v1/movies/19',{method:'OPTIONS'})).status,204);
   assert.equal((await get('/v1/movies/19',{method:'POST',body:'x'.repeat(2049)})).status,413);
