@@ -1,8 +1,19 @@
 import {archive} from './archive.mjs';
 import {omss} from './omss.mjs';
 import {library} from './library.mjs';
-import {klon} from './klon.mjs';
-const providers=[archive,library,omss,klon];
+import {klon,loader} from './klon.mjs';
+import {comSearch,bestSearch} from './uakino.mjs';
+import {rezkaSearch} from './rezka.mjs';
+const extended=Object.entries({uakino:comSearch,best:bestSearch,rezka:rezkaSearch}).map(([id,search])=>({
+  id, enabled:env=>!!env.EXTENDED,
+  jobs:media=>!media.card?[]:[Object.assign(async()=>{
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),11000);
+    try{return await search(media,loader(controller.signal));}
+    finally{clearTimeout(timer);}
+  },{site:id})]
+}));
+const providers=[archive,library,omss,...extended,klon];
 export function available(env) {
   return Object.fromEntries(providers.map(p=>[p.id,p.enabled(env)]));
 }
@@ -27,8 +38,9 @@ export async function collect(media,env,registry=providers) {
     if(result.status==='rejected'||!Array.isArray(result.value)){failed++;continue;}
     for(const item of result.value){
       if(!item?.url) continue;
-      const prev=sources.get(item.url);
-      if(!prev) sources.set(item.url,item);
+      const key=env.EXTENDED?JSON.stringify([item.provider,item.audio,item.url]):item.url;
+      const prev=sources.get(key);
+      if(!prev) sources.set(key,item);
       else {
         if(item.provider && prev.provider!==item.provider) {
           prev.alsoFrom??=[];
@@ -40,6 +52,15 @@ export async function collect(media,env,registry=providers) {
       }
     }
   }
-  if(failed && failed===jobs.length) return {error:diagnostic||'upstream',sources:[]};
-  return {sources:[...sources.values()],partial:failed>0};
+  const data=failed && failed===jobs.length ? {error:diagnostic||'upstream',sources:[]} :
+    {sources:[...sources.values()],partial:failed>0};
+  if(env.EXTENDED){
+    data.status={};
+    results.forEach((r,i)=>{
+      if(!jobs[i].site)return;
+      data.status[jobs[i].site]=r.status==='fulfilled'?(r.value.length?'ok':'empty'):
+        /denied/.test(r.reason?.code||'')?'denied':r.reason?.name==='AbortError'?'timeout':'unavailable';
+    });
+  }
+  return data;
 }

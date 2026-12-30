@@ -37,7 +37,7 @@ await Promise.all(Object.entries(build).map(async ([name,load])=>{
     console.log(name,paths.length);
   }catch(e){ console.warn(name,'unavailable:',e.message.slice(0,90)); }
 }));
-if(!Object.keys(catalogs).length) throw Error('All three public indexes unavailable');
+if(!catalogs.kinotron||!catalogs.uaflix) throw Error('Retain the previous deployment until both baseline catalogs are available');
 const client=await readFile(new URL('../docs/online.js',import.meta.url),'utf8');
 const dest=new URL('./dist/',import.meta.url);
 await mkdir(dest,{recursive:true});

@@ -17,11 +17,14 @@ export function kinoCard(html,media) {
   const year=/Рік:\s*<\/span>\s*(\d{4})/i.exec(html)?.[1];
   if(matches(media,year,title,original)) return select(html,media.type);
 }
-export function uaCard(html,media) {
+export function uaIdentity(html,media) {
   const title=/<h1\b[^>]*>(?:<span\b[^>]*>)?([^<]+)/i.exec(html)?.[1]?.replace(/\s+дивити(?:сь|ся)\s+онлайн.*$/i,'');
   const original=/<span\b[^>]*itemprop="alternativeHeadline"[^>]*>\s*([^<\s][^<]*)/i.exec(html)?.[1];
   const year=/<span\b[^>]*class="year"[^>]*>\s*(\d{4})/i.exec(html)?.[1];
-  if(matches(media,year,title,original)) return select(html,media.type);
+  return matches(media,year,title,original);
+}
+export function uaCard(html,media) {
+  if(uaIdentity(html,media)) return select(html,media.type);
 }
 function otherKeys(title) {
   const normalized=slug(title);

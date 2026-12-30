@@ -3,7 +3,7 @@ services:
     name: lampa-online-ua-test
     runtime: node
     plan: free
-    branch: test/node-ua
+    branch: test/ua-05
     autoDeployTrigger: "off"
     buildCommand: pnpm install --frozen-lockfile --ignore-scripts && pnpm test && pnpm build
     startCommand: node server/dist/lampa.mjs
