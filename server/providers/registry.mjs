@@ -9,8 +9,35 @@ const extended=Object.entries({uakino:comSearch,best:bestSearch,rezka:rezkaSearc
   jobs:media=>!media.card?[]:[Object.assign(async()=>{
     const controller=new AbortController();
     const timer=setTimeout(()=>controller.abort(),11000);
-    try{return await search(media,loader(controller.signal));}
-    finally{clearTimeout(timer);}
+    const load=loader(controller.signal), trace=[];
+    try{
+      const rows=await search(media,async (url,body)=>{
+        const {hostname,pathname}=new URL(url);
+        const stage=body||pathname.includes('index.php')||pathname==='/search/'?'search':
+          pathname.endsWith('.m3u8')?'hls':pathname.startsWith('/embed/')?'player':
+          hostname==='rezka-tv.org'?'edition':'card';
+        try{
+          const page=await load(url,body);
+          const mark=stage==='search' ? (/b-content__inline_item-link|ua-card-link|movie-title/.test(page)?'results':'no-results') :
+            /initCDN(?:Movies|Series)Events/.test(page) ? (/"streams"\s*:\s*"\[/.test(page)?'playlist':'no-playlist') :
+            stage==='player' ? (/\bfile\s*:/.test(page)?'player':'no-file') :
+            stage==='hls' ? (/^#EXTM3U/.test(page)?'hls':'not-hls') : 'ok';
+          trace.push(stage+' '+mark);
+          return page;
+        }catch(error){
+          const code=/^HTTP \d{3}$/.test(error.message)?error.message:
+            error.code==='site_denied'?'HTTP 403':error.name==='AbortError'?'timeout':
+            ['ENOTFOUND','ECONNRESET','ETIMEDOUT','UND_ERR_CONNECT_TIMEOUT','CERT_HAS_EXPIRED'].includes(error.cause?.code)?error.cause.code:'failed';
+          trace.push(stage+' '+code);
+          throw error;
+        }
+      });
+      return rows;
+    }
+    finally{
+      clearTimeout(timer);
+      if(env.DIAGNOSTICS)env.DIAGNOSTICS[id]=[...new Set(trace)].slice(0,12);
+    }
   },{site:id})]
 }));
 const providers=[archive,library,omss,...extended,klon];
@@ -55,6 +82,7 @@ export async function collect(media,env,registry=providers) {
   const data=failed && failed===jobs.length ? {error:diagnostic||'upstream',sources:[]} :
     {sources:[...sources.values()],partial:failed>0};
   if(env.EXTENDED){
+    if(env.DIAGNOSTICS)data.checks=env.DIAGNOSTICS;
     data.status={};
     results.forEach((r,i)=>{
       if(!jobs[i].site)return;

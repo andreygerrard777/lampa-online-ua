@@ -35,7 +35,7 @@ export function createNodeApp({client,catalogs},origin) {
     const key=JSON.stringify([extended,method,path,body?.toString('base64')]);
     if(!inflight.has(key)) {
       if(inflight.size>=12) return Response.json({error:'busy'},{status:503});
-      const lookup=worker.fetch(request,extended?{...env,EXTENDED:true}:env).then(async res=>({status:res.status,body:await res.text()}))
+      const lookup=worker.fetch(request,extended?{...env,EXTENDED:true,DIAGNOSTICS:{}}:env).then(async res=>({status:res.status,body:await res.text()}))
         .finally(()=>inflight.delete(key));
       inflight.set(key,lookup);
     }
