@@ -6,7 +6,7 @@ import {comSearch,bestSearch} from './uakino.mjs';
 import {rezkaSearch} from './rezka.mjs';
 const extended=Object.entries({uakino:comSearch,best:bestSearch,rezka:rezkaSearch}).map(([id,search])=>({
   id, enabled:env=>!!env.EXTENDED,
-  jobs:media=>!media.card?[]:[Object.assign(async()=>{
+  jobs:(media,env)=>!media.card?[]:[Object.assign(async()=>{
     const controller=new AbortController();
     const timer=setTimeout(()=>controller.abort(),11000);
     const load=loader(controller.signal), trace=[];

@@ -81,6 +81,16 @@ test('CDN redirects never leave the allowed origin',async t=>{
   await assert.rejects(read('https://prx5-cogent.ukrtelcdn.net/example.m3u8'),/unsupported/);
   assert.equal(mock.mock.callCount(),1);
 });
+test('v2 reports sanitized outcomes and keeps blocked providers isolated',async t=>{
+  t.mock.method(globalThis,'fetch',async u=>u.startsWith('https://uakino.best/')
+    ?new Response('',{status:403}):new Response('No matches'));
+  const d=await collect(tv,{EXTENDED:true,DIAGNOSTICS:{}});
+  assert.equal(d.status.best,'denied');
+  assert.equal(d.status.uakino,'empty');
+  assert.deepEqual(d.checks.best,['search HTTP 403']);
+  assert.deepEqual(d.checks.rezka,['search no-results']);
+  assert.doesNotMatch(JSON.stringify(d.checks),/https|Example/);
+});
 test('new Lampa button coexists with 0.4.1 and uses only v2 on explicit search',()=>{
   let event,press,menu,path;
   const root={length:1,find:s=>s==='.view--ua05'?{length:0}:root,eq:()=>root,on:(k,f)=>press=f,append(){}};
