@@ -1,6 +1,6 @@
 {
   "name": "lampa-online-ua-node",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "private": true,
   "packageManager": "pnpm@11.25.0",
   "engines": {
@@ -9,7 +9,7 @@
   "scripts": {
     "build": "node server/node-build.mjs",
     "start": "node server/dist/lampa.mjs",
-    "test": "node --test tests/check.mjs tests/node.mjs tests/extended.mjs"
+    "test": "node --test tests/check.mjs tests/node.mjs tests/extended.mjs tests/multiaudio.mjs"
   },
   "dependencies": {
     "esbuild": "0.28.2"

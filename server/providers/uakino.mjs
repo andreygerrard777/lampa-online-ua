@@ -1,6 +1,7 @@
 import {sameName} from './matching.mjs';
 import {createProvider} from './klon.mjs';
 import {collectStreams} from '../core/nuvio.mjs';
+import {multiAudio} from './multiaudio.mjs';
 
 const com='https://uakino.com.ua',best='https://uakino.best';
 function attr(tag,key){
@@ -36,7 +37,17 @@ export function comResults(html,media) {
   }
   return [...links];
 }
-export async function comSearch(media,load){
+export function multiFrame(html){
+  for(const [tag] of html.matchAll(/<iframe\b[^>]+>/gi)){
+    const src=attr(tag,'src');
+    if(!/^https:\/\/api\.ortified\.ws\/embed\/imdb\/\d{5,10}\/?\?oneSound=[^#&]+$/.test(src))continue;
+    const url=new URL(src);
+    if(url.searchParams.get('oneSound')!=='укр')continue;
+    url.pathname=url.pathname.replace(/\/$/,'');
+    return url.href;
+  }
+}
+export async function comSearch(media,load,save){
   const {title,original}=media.card;
   for(const q of new Set([title,original].filter(Boolean))){
     const html=await load(com+'/index.php?do=search&subaction=search&story='+encodeURIComponent(q));
@@ -46,7 +57,14 @@ export async function comSearch(media,load){
     const heading=/<h1[^>]*class="ua-full-title"[^>]*>([^<]+)/i.exec(card)?.[1];
     const alt=/class="ua-full-sub">([^<]+)/i.exec(card)?.[1]?.trim();
     if(!heading||!match(heading,alt,media)||/сезон/i.test(heading)!==(media.type==='tv'))continue;
-    return resolve('UAKino.com.ua',embeds(card).map(url=>({url})),media,load);
+    const multi=multiFrame(card);
+    const regular=embeds(card);
+    const jobs=[];
+    if(regular.length)jobs.push(resolve('UAKino.com.ua',regular.map(url=>({url})),media,load));
+    if(multi&&save)jobs.push(load(multi).then(html=>multiAudio(html,media,load,save)));
+    const results=await Promise.allSettled(jobs);
+    if(results.length&&results.every(v=>v.status==='rejected'))throw results[0].reason;
+    return results.flatMap(v=>v.value||[]);
   }
   return [];
 }

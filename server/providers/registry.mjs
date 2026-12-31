@@ -20,7 +20,7 @@ const extended=Object.entries({uakino:comSearch,best:bestSearch,rezka:rezkaSearc
           const page=await load(url,body);
           const mark=stage==='search' ? (/b-content__inline_item-link|ua-card-link|movie-title/.test(page)?'results':'no-results') :
             /initCDN(?:Movies|Series)Events/.test(page) ? (/"streams"\s*:\s*"\[/.test(page)?'playlist':'no-playlist') :
-            stage==='player' ? (/\bfile\s*:/.test(page)?'player':'no-file') :
+            stage==='player' ? (/\b(?:file|seasons|hls)\s*:/.test(page)?'playlist':'no-file') :
             stage==='hls' ? (/^#EXTM3U/.test(page)?'hls':'not-hls') : 'ok';
           trace.push(stage+' '+mark);
           return page;
@@ -31,7 +31,7 @@ const extended=Object.entries({uakino:comSearch,best:bestSearch,rezka:rezkaSearc
           trace.push(stage+' '+code);
           throw error;
         }
-      });
+      },env.savePlaylist);
       return rows;
     }
     finally{
